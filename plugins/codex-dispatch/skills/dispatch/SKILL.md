@@ -24,7 +24,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <子指令> --json ...
 
 ## 分工
 - Claude（我）：規劃、架構、實作、套用修正。
-- Antigravity CLI `agy`（選配）：只出**規劃草案**，`--mode plan` 唯讀讀整個工作區；草案由我審閱修訂，不是命令。沒裝就當它不存在。
+- Antigravity CLI `agy`（選配）：只出**規劃草案**，`--mode plan` 唯讀讀整個工作區；草案由我審閱修訂，不是命令。沒裝就當它不存在。使用者明說要多一個審查來源時才拿它審計畫，做法與注意事項見 `${CLAUDE_PLUGIN_ROOT}/skills/dispatch/multi-page-plan-review.md`。
 - Codex：審計畫、審 diff、深度找 bug、救援診斷。**只審不寫**——除非使用者明說「讓 Codex 直接改」，否則不加 `--write`。
 
 ## 觸發規則
@@ -34,6 +34,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <子指令> --json ...
       - `ok=false` 且 `reason` 是 `agy-not-installed`／`agy-error`／`invalid-output` → 一句告知使用者，**自己寫計畫**到 `<planDir>/<slug>.md`，不重試、不中斷、不記未審清單（這不是 Codex 失敗）。
       - `reason=local-error`（機密檔、路徑、不是 git repo）→ 依訊息請使用者處理；這輪同樣自己寫計畫繼續，不自行加 `--allow-secrets`、不自行改 `plannerAllowSecrets`（那是使用者決定「機密內容可送 Google」的開關）。
    b. `plan-review <planDir>/<slug>.md --json`（`reviewer-claude` → 自審 B 變體）。採納合理意見修訂計畫（在計畫尾端記一行審查紀錄），再開始實作。
+      - **計畫分成多個檔（多頁、多包）**：先讀 `${CLAUDE_PLUGIN_ROOT}/skills/dispatch/multi-page-plan-review.md`（入口檔怎麼寫、範圍怎麼切、別家發現怎麼查證、修訂後怎麼驗收、送出前怎麼鎖住憑證檔）。
 2. 實作完成（尚未 commit）：`review --json`（`reviewer-claude` → 自審 A 變體，target 照回傳填；預設 adversarial 模式＋內建嚴重度校準。**severity 與 `verdict` 只是標籤，不影響處置**——所有 findings（含 `lowConfidence`）一律走下面的查證，approve 也照走；每條 finding 帶 `index` 編號，驗收時用）。
    - 送審範圍是整個 working tree：若 `git status` 顯示有**不是我這次改的**未提交變更，先告知使用者「這些會一起被審」；要只審某段就用 `--base <ref>`／`--scope branch`。
    - **submodule／多 repo 佈局**（例如 client 根下 `games/<game>/` 各是自己的 repo，而規則、plans/、設定都在 client 根）：CLI 用**雙根**——**審查根**＝改動所在的 repo（diff、HEAD、輪次以它為準），**規則根**＝從審查根往上找到的已接線目錄（設定檔、CLAUDE.md 規則、state 檔都在這）。我要做的只有一件事：review／plan-review／rescue／state 一律加 `--cwd <改動所在 repo 目錄>`（例如 `--cwd games/slot-fe-xxx`）。檔案引數（計畫檔、prompt 檔）相對我目前的 cwd 解析，放規則根的 `plans/` 即可。從上層 repo 送審 git 只看到子模組指標，CLI 會拒絕並提示；未初始化的 submodule 也會直接報錯要求 `git submodule update --init`。各 sub-repo 的 state／輪次／未審清單獨立，集中存在規則根 `.claude/state/codex-dispatch/`；在規則根跑 `state --list` 會列出全部。
