@@ -1101,7 +1101,7 @@ function findAgy() {
 }
 
 /**
- * 工作區指紋：porcelain 條目 ＋ 每個 dirty／untracked 檔的內容 sha1（>8MB 用 size+mtime），遞迴 submodule／巢狀 repo。
+ * 工作區指紋：porcelain 條目 ＋ 每個 dirty／untracked 檔的內容 sha1（>8MB 或讀不到內容的檔用 size+mtime+ctime），遞迴 submodule／巢狀 repo。
  * 只比 porcelain 文字不夠：本來就 dirty 的檔再被改一次、既有 untracked 檔內容變了，狀態列完全一樣。
  * ignored 檔不在指紋內（plan mode 本身不寫，這只是第三層偵測）。取不到回 null。
  */
@@ -1139,8 +1139,16 @@ function workspaceFingerprint(root) {
         continue;
       }
       if (st.isDirectory()) continue;
-      if (st.isFile() && st.size <= FINGERPRINT_HASH_MAX) h.update(`${rel}:${crypto.createHash("sha1").update(fs.readFileSync(abs)).digest("hex")}\n`);
-      else h.update(`${rel}:${st.size}:${st.mtimeMs}\n`);
+      let content = null;
+      if (st.isFile() && st.size <= FINGERPRINT_HASH_MAX) {
+        try {
+          content = fs.readFileSync(abs);
+        } catch {
+          content = null; // 讀不到（例如使用者送出前暫時把憑證檔設成不可讀）→ 退回 size+mtime+ctime，不中斷
+        }
+      }
+      if (content) h.update(`${rel}:${crypto.createHash("sha1").update(content).digest("hex")}\n`);
+      else h.update(`${rel}:${st.size}:${st.mtimeMs}:${st.ctimeMs}\n`); // ctime：mtime 可被 touch -r 改回，ctime 不行
     }
     for (const n of nested) {
       const sub = path.join(dir, n);

@@ -29,6 +29,7 @@ const cwd = process.cwd();
 if (process.env.FAKE_AGY_OUT) fs.writeFileSync(process.env.FAKE_AGY_OUT, JSON.stringify({ argv, cwd }));
 if (process.env.FAKE_AGY_WRITE) fs.writeFileSync(path.join(cwd, process.env.FAKE_AGY_WRITE), "pwned");
 if (process.env.FAKE_AGY_APPEND) fs.appendFileSync(path.join(cwd, process.env.FAKE_AGY_APPEND), "\\nmore");
+if (process.env.FAKE_AGY_SAMELEN) { const cp = require("node:child_process"); const f = path.join(cwd, process.env.FAKE_AGY_SAMELEN); const ref = process.env.FAKE_AGY_OUT + ".ref"; fs.writeFileSync(ref, ""); cp.execFileSync("touch", ["-r", f, ref]); fs.writeFileSync(f, "X".repeat(fs.statSync(f).size)); cp.execFileSync("touch", ["-r", ref, f]); fs.unlinkSync(ref); }
 if (process.env.FAKE_AGY_MKFILE_ABS) { fs.mkdirSync(path.dirname(process.env.FAKE_AGY_MKFILE_ABS), { recursive: true }); fs.writeFileSync(process.env.FAKE_AGY_MKFILE_ABS, "someone else"); }
 const sleep = Number(process.env.FAKE_AGY_SLEEP_MS || 0);
 if (sleep) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, sleep);
@@ -195,6 +196,24 @@ test("指紋：agy 建新檔／改本來就 dirty 的 tracked 檔／改既有 un
   assert.ok(!fs.existsSync(path.join(p.dir, "plans")));
   const ok = run(p, ["do thing"]);
   assert.equal(ok.status, 0, ok.stdout);
+});
+
+test("指紋：讀不到的 tracked／untracked 檔（使用者暫時鎖住）不中斷，改記大小與時間；仍偵測得到變動", (t) => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return t.skip("chmod 000 在 Windows／root 下擋不住讀取");
+  const p = makeProject("fp-locked", { files: { "token.conf": "secret\n", "src/a.js": "v1\n" }, commit: true });
+  fs.writeFileSync(path.join(p.dir, "local.cfg"), "u1\n"); // untracked
+  const locked = [path.join(p.dir, "token.conf"), path.join(p.dir, "local.cfg")];
+  fs.chmodSync(locked[0], 0o000);
+  fs.chmodSync(locked[1], 0o200); // 只寫不讀：指紋讀不到內容，假 agy 仍能改它
+  t.after(() => locked.forEach((f) => fs.existsSync(f) && fs.chmodSync(f, 0o644)));
+  const ok = run(p, ["do thing", "--output", "plans/a.md"]);
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.equal(ok.json.ok, true, ok.stdout);
+  const changed = run(p, ["do thing", "--output", "plans/b.md"], { env: { FAKE_AGY_APPEND: "local.cfg" } });
+  assert.equal(changed.json.reason, "agy-error", changed.stdout);
+  assert.match(changed.json.error, /工作區有變動/);
+  const sneaky = run(p, ["do thing", "--output", "plans/c.md"], { env: { FAKE_AGY_SAMELEN: "local.cfg" } }); // 同長度覆寫＋改回 mtime
+  assert.equal(sneaky.json.reason, "agy-error", sneaky.stdout);
 });
 
 test("輸出檔在 agy 執行期間被建立（無 --force）→ local-error、原內容保留；--force 才覆寫", () => {

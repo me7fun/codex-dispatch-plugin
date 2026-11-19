@@ -128,7 +128,7 @@ claude plugin install codex-dispatch@codex-dispatch-plugin --scope local
 |---|---|
 | 觸發 | 改動估計 >50 行或 >3 檔時，Claude 先跑 `dispatch.mjs plan-architect "<需求>"`，草案寫到 `<規則根>/plans/<slug>.md`，Claude 審閱修訂後再送 `plan-review` |
 | 怎麼跑 | `agy --add-dir <審查根> --mode plan --dangerously-skip-permissions --output-format json --print-timeout <sec>s -p "<prompt>"`，無 shell、`-p` 固定放最後（agy 的 `-p` 會把下一個 token 當 prompt） |
-| 唯讀怎麼保證 | ① `--mode plan`：實測 headless 下不寫 repo（只在 `~/.gemini/antigravity-cli/brain/` 留副本），連 `--dangerously-skip-permissions` 都擋得住；**預設模式加 `--add-dir` 會真的寫檔，所以永遠不用**；② shell 指令 headless 一律自動拒絕；③ 執行前後比對工作區指紋（porcelain 條目＋dirty/untracked 檔內容 sha1），有變動就不採用輸出 |
+| 唯讀怎麼保證 | ① `--mode plan`：實測 headless 下不寫 repo（只在 `~/.gemini/antigravity-cli/brain/` 留副本），連 `--dangerously-skip-permissions` 都擋得住；**預設模式加 `--add-dir` 會真的寫檔，所以永遠不用**；② shell 指令 headless 一律自動拒絕；③ 執行前後比對工作區指紋（porcelain 條目＋dirty/untracked 檔內容 sha1；讀不到內容的檔改用大小＋修改時間＋狀態變更時間），有變動就不採用輸出 |
 | 降級條件 | `agy` 不在 PATH 也不在 `%LOCALAPPDATA%\agy\bin`（`reason=agy-not-installed`）、執行失敗／逾時／`status≠SUCCESS`／工作區被改（`agy-error`）、回應空白／讀檔被拒／沒有標題（`invalid-output`）→ `ok:false`，Claude 一句告知後**自己寫計畫**，不重試、不中斷、不記未審清單 |
 | 機密 | **agy 不尊重 `.gitignore`**（實測讀得出 gitignored `.env` 與忽略目錄內的檔），也沒有任何排除清單。執行前列舉整個工作區：tracked ＋ untracked ＋ **ignored**，遞迴 submodule 與巢狀 repo；命中機密樣式就拒絕（`local-error`）。ignored 清單放過 `.env.example/.sample/.template/.dist` 範本檔。不想被擋：設定 `plannerAllowSecrets: true`（強制讀取，機密內容可能送到 Google）或改 `--cwd <子 repo>` |
 | 為什麼帶 `--dangerously-skip-permissions` | print 模式沒人能回答工具確認；agy 預設 `toolPermission=request-review`，模型叫到 ListDir 之類需確認的**唯讀**工具就被 soft-deny、對話立刻結束、回 `status:SUCCESS` 但 `response:""`（實測讀 47 步後在第 48 步被砍；小 prompt 碰不到所以 smoke test 會過）。plan mode 禁寫、又有指紋守衛，此旗標只影響唯讀工具的確認 |

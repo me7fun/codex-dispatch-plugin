@@ -41,7 +41,7 @@
 ## 7. 送外部工具之前，把含憑證或 token 的檔暫時設成不可讀
 - 外部工具會讀整個工作區：Antigravity 連 `.gitignore` 忽略的檔都讀，Codex 也能唯讀讀 repo。CLI 的機密閘門只比對檔名樣式（`.env`、`*.pem`、`credentials.json`…）；檔名不在樣式內、內容卻含憑證或 token 的檔，或使用者已設 `plannerAllowSecrets: true` 時，閘門擋不到。
 - 做法：送出前把這些檔的權限暫時改成不可讀，結束後改回。用腳本包起來，讓「改回」在結束時自動發生，中途被停也一樣；不要靠事後記得手動改回。哪些檔要鎖，列清單請使用者確認。
-- 只鎖**被 git 忽略**的檔。被追蹤、或未追蹤但沒被忽略的檔設成不可讀後，`git diff` 會失敗（`fatal: cannot hash`），`plan-architect` 也會在讀工作區指紋時失敗（`EACCES`）。含憑證的檔本來就該被 git 忽略；不是的話請使用者先處理。
+- 只鎖**被 git 忽略**的檔。被追蹤的檔設成不可讀後，`git diff` 會失敗（`fatal: cannot hash`），`review` 跑不了；未追蹤但沒被忽略的檔本來就會被 `review` 當成改動送出。含憑證的檔本來就該被 git 忽略；不是的話請使用者先處理。
 - 這是閘門之外的另一層，不是繞過閘門的方法：閘門看檔名、不看權限，鎖起來的檔照樣會被閘門擋。閘門擋下的檔照 SKILL 請使用者處理，我不自行加 `--allow-secrets`、不自行改 `plannerAllowSecrets`。
 
 macOS／Linux 用的包裝腳本範例。清單檔一行一個路徑；清單檔放 repo 外或被 git 忽略的位置，否則它和旁邊的 `.perms` 記錄檔會變成未追蹤檔，被 `review` 一起送出：
