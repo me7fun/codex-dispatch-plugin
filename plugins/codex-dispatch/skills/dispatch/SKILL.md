@@ -76,7 +76,7 @@ CLI 已內建：送審前查額度（`exhausted` 直接不送）、非額度失�
 `plan-architect` 失敗不在此表：它不是 Codex，失敗一律 C（自己寫計畫），不問、不記未審清單。
 
 ### Claude 自審（Codex 不可用時的降級；`reviewer=claude` 時則是正式審查者）
-- 用 `Agent` 工具開 **Explore**（唯讀）subagent，prompt 用 `${CLAUDE_PLUGIN_ROOT}/prompts/self-review.md` 的對應變體（diff／計畫／rescue；填 `{{TARGET}}`／`{{FOCUS}}`）。subagent 自己跑 git diff、自己讀檔；**不要**把我的摘要或辯解餵給它。subagent 回來後先 `git status --short` 確認 working tree 沒被它動過。
+- 用 `Agent` 工具開 **Explore**（唯讀）subagent，`model` 參數明寫目前最強的模型（例如 `fable`）——這是驗收前的獨立複核，不沿用主對話的模型；prompt 用 `${CLAUDE_PLUGIN_ROOT}/prompts/self-review.md` 的對應變體（diff／計畫／rescue；填 `{{TARGET}}`／`{{FOCUS}}`）。subagent 自己跑 git diff、自己讀檔；**不要**把我的摘要或辯解餵給它。subagent 回來後先 `git status --short` 確認 working tree 沒被它動過。
 - 回來的 JSON 照同一套 findings 規則處理（不分 severity，逐條查證、有證據才修，不打擾使用者）。自審不消耗 Codex 輪次。
 - **降級自審（Codex 整份審就失敗）只做一次、不驗收**：那批改動留在未審清單，額度恢復後補一次整份 Codex 審，再走正常的驗收流程。
 - **`reviewer=claude` 的驗收**：`review --verify --json` 回 `reviewer-claude` 與 `delta.fromTree`／`delta.toTree`／`delta.paths` → 開 subagent 跑 D 變體（把兩個 tree 與要驗收的 findings 填進去；`--fixed` 在這條路徑不適用）。CLI 不替自審計輪次、快照也不滾動（delta 是整份自審之後的累積修正），次數由我自己守：整份 1 次＋驗收最多 2 次，仍未過就交還。
@@ -99,7 +99,7 @@ CLI 已內建：送審前查額度（`exhausted` 直接不送）、非額度失�
 **試過的修正**：<一句>；<一句>；…
 **卡在哪**：<具體的失敗現象，或缺了什麼資訊才能繼續>
 **根據**：<機械檢查結果／Codex verdict／未審清單編號>
-**要你決定**：<具體選項 A／B／C>
+**要你決定**：<具體選項 a／b／c>
 ```
 未審清單非空時，回覆最上方另加「⚠ 未經 Codex 審查」標題（Stop hook 會檢查這個標題；沒有會被擋下重答）。
 
