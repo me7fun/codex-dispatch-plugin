@@ -52,7 +52,7 @@ import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { projectRoot, resolveRoots, gitTopLevel, gitHeadSha, gitChangedPathsForGate, gitDiffPathsForGate, gitSubmodulePaths, gitWorkspaceFiles, gitSnapshotTree, gitTreeDelta, canonicalPath, codexHomeDir } from "./lib/paths.mjs";
 import { resolveCompanion, runCompanion, parseJsonLoose, tailLines } from "./lib/companion.mjs";
-import { readQuota } from "./lib/quota.mjs";
+import { readQuota, quotaMessage } from "./lib/quota.mjs";
 import { loadConfig, CONFIG_REL, LOCAL_CONFIG_REL, DEFAULTS } from "./lib/config.mjs";
 import { loadState, loadAllStates, addUnreviewed, clearUnreviewed, reserveRound, releaseRound, resetRounds, completeRound, getSnapshot, saveSnapshot, roundsUsed, purgeAllStates, stateFile, withLock, lockStillOwned } from "./lib/state.mjs";
 
@@ -249,22 +249,15 @@ function quotaView(q) {
     planType: q.planType,
     reached: q.reached,
     secondary: q.secondary,
+    staleWindows: q.staleWindows ?? [],
+    blockedBy: q.blockedBy ?? null,
     error: q.error
   };
 }
 
-async function quotaFor(cfg) {
-  return quotaView(await readQuota({ threshold: cfg.quotaThreshold }));
-}
-
-function quotaMessage(q) {
-  if (q.status === "unknown" && /token_expired|401 Unauthorized/.test(q.error || "")) {
-    return "Codex 額度 unknown：登入 token 已過期，請在終端機執行 codex logout 再 codex login";
-  }
-  const pct = typeof q.usedPercent === "number" ? `${q.usedPercent}%` : "?";
-  const reset = q.resetsAt ? `，重置 ${q.resetsAt}` : "";
-  const plan = q.planType ? `（${q.planType}）` : "";
-  return `Codex 額度 ${q.status}${plan}：已用 ${pct}${reset}${q.error ? `；查詢錯誤：${q.error}` : ""}`;
+/** staleAsLive：過期窗口照樣當成有效（只給送失敗後的 re-check 用）。 */
+async function quotaFor(cfg, { staleAsLive = false } = {}) {
+  return quotaView(await readQuota({ threshold: cfg.quotaThreshold, staleAsLive }));
 }
 
 // ---------- findings 正規化 ----------
@@ -337,8 +330,8 @@ async function runWithPolicy({ kind, cfg, root, build, interpret, retries, prech
   delete result.retryable;
 
   if (!result.ok && result.reason !== "quota") {
-    // 失敗後再查一次額度：判斷是否其實是額度用完
-    const q2 = await quotaFor(cfg);
+    // 失敗後再查一次額度：判斷是否其實是額度用完。不套用過期豁免：重置邊界／本機時鐘誤差放行的那次失敗仍判成 quota（輪次會釋放）
+    const q2 = await quotaFor(cfg, { staleAsLive: true });
     result.quota = q2;
     if (q2.status === "exhausted") {
       result.reason = "quota";

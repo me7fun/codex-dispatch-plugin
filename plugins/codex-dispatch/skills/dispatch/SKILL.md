@@ -58,18 +58,18 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <子指令> --json ...
 ## 結果物件（`--json`）
 ```
 ok, kind(review|plan-review|rescue|plan-architect), reason(null|quota|codex-error|invalid-output|local-error|checks-failed|agy-not-installed|agy-error|reviewer-claude|planner-off),
-quota{status(available|exhausted|unknown), usedPercent, resetsAt, planType}, verdict, summary, findings[], nextSteps[], raw, error, attempts
+quota{status(available|exhausted|unknown), usedPercent, resetsAt, planType, staleWindows, blockedBy{window, usedPercent, resetsAt}}, verdict, summary, findings[], nextSteps[], raw, error, attempts
 plan-architect 另有：output（計畫檔絕對路徑）、outputRel、agy{bin, model, effort, conversationId, durationMs}、fallback("claude" 表示請我自己寫計畫)
 ```
 exit code：0 成功；1 Codex／agy 端失敗；2 本地錯誤（先修環境，例如未安裝官方 plugin、不是 git repo）。
 
 ## 失敗處理（最重要）
-CLI 已內建：送審前查額度（`exhausted` 直接不送）、非額度失敗自動重試 1 次、失敗後再查一次額度判因。我收到 `ok=false` 後**不再重試**，依 `reason` 與呼叫類型處理：
+CLI 已內建：送審前查額度（`exhausted` 直接不送；重置時間已過的窗口不擋）、非額度失敗自動重試 1 次、失敗後再查一次額度判因。我收到 `ok=false` 後**不再重試**，依 `reason` 與呼叫類型處理：
 
 | 呼叫 | `onCodexUnavailable=auto` 時 | 說明 |
 |---|---|---|
 | 審 diff（review、review --verify） | **C：繼續** | Codex 輸出不是下一步的原料。`selfReview=auto` → 先做一次「Claude 自審」（下節），再 `state --add-unreviewed "<改了什麼>" --reason <reason> --error "<error>" --self-reviewed`；`ask` → AskUserQuestion 問一次要不要自審（無法提問就不自審）；`off` → 直接記入（不加 `--self-reviewed`）。告知使用者一句，繼續原本工作。 |
-| 審計畫（plan-review） | **B：詢問** | Codex 輸出是下一步的原料。寫 `.claude/state/codex-pending.md`（做到哪、卡在哪、reason、resetsAt），AskUserQuestion 四選一：「改由 Claude 自審計畫後繼續（Recommended）」「跳過審查照 C 繼續」「等你回來再說（停止）」「停止」（`selfReview=off` 時拿掉第一個選項）。無法提問的環境退化為 C。 |
+| 審計畫（plan-review） | **B：詢問** | Codex 輸出是下一步的原料。寫 `.claude/state/codex-pending.md`（做到哪、卡在哪、reason、resetsAt；exhausted 時以 `blockedBy.resetsAt` 為準（頂層 `resetsAt` 固定是 primary 的，可能已過）），AskUserQuestion 四選一：「改由 Claude 自審計畫後繼續（Recommended）」「跳過審查照 C 繼續」「等你回來再說（停止）」「停止」（`selfReview=off` 時拿掉第一個選項）。無法提問的環境退化為 C。 |
 | 救援（rescue） | **B：詢問** | 同上，但第一個選項是「改由 Claude subagent **重新診斷**（不是審 diff）後繼續」——用 self-review.md 的 rescue 變體。無法提問的環境：停止並回報卡住的 bug，不自行猜。 |
 
 `onCodexUnavailable=ask` → 全部 B；`continue` → 全部 C。
@@ -88,7 +88,7 @@ CLI 已內建：送審前查額度（`exhausted` 直接不送）、非額度失�
 0. `reviewer=claude` → 本節整個跳過（沒有 Codex 可補審，也不標記）。
 1. `state --list --json`。未審清單為空 → 正常收工。
 2. 非空 → `quota --json`。`available` → 對目前 working tree 跑一次 `review --json` 補審（仍受 maxRounds）；回 `local-error` 且 `nextAction:"verify"`（這批已整份審過、欠的是驗收）→ 改跑 `review --verify --json`；`nextAction:"handoff"`（次數用完）→ 不再送，照步驟 3 標記，commit 後新一輪再審。成功後只清除**這次審查確實涵蓋的條目**：條目的 `changedPaths` 仍在目前 working tree 且 `headSha` 相同 → `state --clear --id <id>`；已被 commit 走的條目不算涵蓋，保留並告知使用者。
-3. 仍失敗或額度未恢復 → 最終回覆最上方加醒目標題 **「⚠ 未經 Codex 審查」**（該條目若已自審，標題後加「（已由 Claude 自審）」），逐項列出：改了什麼、原因（額度用完／連線失敗）、重置時間、是否自審；建議使用者稍後 `/codex-dispatch:review`。清單**不會自動清除**（超過 24h 標示 STALE），只有補審成功或使用者明確說不審才 `state --clear`。
+3. 仍失敗或額度未恢復 → 最終回覆最上方加醒目標題 **「⚠ 未經 Codex 審查」**（該條目若已自審，標題後加「（已由 Claude 自審）」），逐項列出：改了什麼、原因（額度用完／連線失敗）、重置時間（exhausted 時以 `blockedBy.resetsAt` 為準（頂層 `resetsAt` 固定是 primary 的，可能已過））、是否自審；建議使用者稍後 `/codex-dispatch:review`。清單**不會自動清除**（超過 24h 標示 STALE），只有補審成功或使用者明確說不審才 `state --clear`。
 
 ## 交還格式（要人裁決時一律用這個，不要自由發揮）
 只有這四種情況才交還：Codex 失敗走 B（審計畫／救援）、rescue 失敗、同一個 bug 修 2 次仍失敗、送審 3 次後驗收仍有 findings（把剩下的 findings 白話列在「卡在哪」）。**除此之外 findings 不交還**——有證據就修、沒證據就不修並列出，不要把 severity 清單丟給使用者判斷。

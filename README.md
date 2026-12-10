@@ -12,7 +12,7 @@ Claude Code plugin：**「Claude 寫、Codex 審」的調度規則**。
 
 - **不用背指令**：規則在 SessionStart 注入、細節在 Skill；你照常說「幫我加 XX」，Claude 自己決定要不要先寫計畫、什麼時候送審、審完怎麼修。
 - **Claude 其實叫不到官方指令**：官方 review 類 slash command 設了 `disable-model-invocation`，只能人打。本 plugin 直接呼叫底層 `codex-companion.mjs`，讓「Claude 自動送審」真的成立。
-- **額度看得到、也擋得住**：從 Codex app-server 挖出未公開的 `account/rateLimits/read`，送審前先查（不耗額度）；≥95% 直接不送；失敗後再查一次分辨是額度還是連線。官方 issue #102「plugin 內查不到額度」在這裡不存在。
+- **額度看得到、也擋得住**：從 Codex app-server 挖出未公開的 `account/rateLimits/read`，送審前先查（不耗額度）；≥95% 直接不送；失敗後再查一次分辨是額度還是連線。官方 issue #102「plugin 內查不到額度」在這裡不存在。窗口的重置時間已過時，不拿重置前的舊數字擋。
 - **絕不卡死、絕不無限重試**：官方 review gate 撞限額會無限迴圈燒掉兩邊額度（issue #306）。本 plugin 永不開 gate；Codex 失敗時審 diff→記入未審清單繼續做、審計畫／救援→問你，重試上限 1 次。
 - **Codex 掛了還有第二道**：額度用完時 Claude 開一個獨立的唯讀 subagent 自審（同一套 JSON schema、對抗式 prompt），結果照規則處理，但仍標記「未經 Codex 審查」等額度恢復補審。
 - **護欄寫在程式裡，不靠 Claude 自律**：整份只審一次與送審次數上限（CLI 原子強制、多視窗安全）、驗收範圍分流（不屬於這次修正的意見只呈現）、疑似機密檔擋送（含 rename 繞過）、未審清單不自動消失（只標 STALE）、反接線先預覽再動手。
