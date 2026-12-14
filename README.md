@@ -159,6 +159,7 @@ claude plugin install codex-dispatch@codex-dispatch-plugin --scope local
 
 - 額度查詢用的 `account/rateLimits/read` 是 Codex app-server 的實驗性 API；查不到時狀態為 `unknown`，不擋流程。
 - 官方 plugin 更新可能改變 `codex-companion.mjs` 的介面；本 plugin 只依賴 `review/adversarial-review/task/setup` 四個子指令與 `--json` 輸出。
+- **worktree／子 repo 的常駐 broker**：官方 companion 會為每個執行過的目錄留一個常駐的 `app-server-broker`（node 行程），只在對話結束時關掉對話所在目錄那一個。本 plugin 在對話所在目錄以外（worktree、子 repo）送審完，會用官方 lib 的紀錄找到那個目錄的 broker 並請它關閉（確認端點關了才清紀錄、不按 PID 殺行程）。官方還有排隊中／執行中的 job、或另一個 dispatch 正在同一個目錄送審時不關。官方之後改了這組介面就退回什麼都不做（結果的 `broker` 欄位會寫原因）。v0.1.25 以前留下的要手動停：Windows 用 `Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -like '*app-server-broker.mjs*serve*'` 先列出來確認，再對要停的 PID 用 `Stop-Process -Id <PID>`；macOS／Linux 用 `pgrep -fl app-server-broker.mjs`。
 - 不做：review gate、cloud task、fast mode、自動等待額度重置（改用未審清單 + 下次 session 接手）。
 - Antigravity 規劃層只在 `agy` 1.1.27 實測過 headless／plan mode 行為；額度用完或未登入時只會看到 `agy-error` 並降級。工作區指紋不含 ignored 檔。
 

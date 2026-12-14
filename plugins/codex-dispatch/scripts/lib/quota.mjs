@@ -153,6 +153,13 @@ export function readQuota({ timeoutMs = 10_000, threshold = 95, staleAsLive = fa
       done = true;
       if (timer) clearTimeout(timer);
       try {
+        // 先關 stdin：app-server 讀到 EOF 會自己結束。shell 模式下 kill 只殺得到外層 shell，
+        // Windows 上 codex app-server 本身可能留下來
+        if (child && child.stdin && !child.stdin.destroyed) child.stdin.end();
+      } catch {
+        /* ignore */
+      }
+      try {
         if (child) child.kill();
       } catch {
         /* ignore */
@@ -178,6 +185,9 @@ export function readQuota({ timeoutMs = 10_000, threshold = 95, staleAsLive = fa
     };
 
     child.on("error", (err) => fail(`codex app-server 錯誤：${err.message}`));
+    // app-server 一啟動就結束時，寫 stdin 會非同步噴 EPIPE；沒接住整個 dispatch 會崩潰。
+    // 只接住、不在這裡判失敗：交給 exit／逾時回報，才保留 stderr 最後一行（登入過期等提示靠它）
+    child.stdin.on("error", () => {});
     child.on("exit", (code) => {
       if (!done) {
         const last = stderr.trim().split(/\r?\n/).filter(Boolean).pop();

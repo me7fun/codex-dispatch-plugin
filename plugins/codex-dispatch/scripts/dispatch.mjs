@@ -50,8 +50,8 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { projectRoot, resolveRoots, gitTopLevel, gitHeadSha, gitChangedPathsForGate, gitDiffPathsForGate, gitSubmodulePaths, gitWorkspaceFiles, gitSnapshotTree, gitTreeDelta, canonicalPath, codexHomeDir } from "./lib/paths.mjs";
-import { resolveCompanion, runCompanion, parseJsonLoose, tailLines } from "./lib/companion.mjs";
+import { projectRoot, resolveRoots, findConfigRoot, gitTopLevel, gitHeadSha, gitChangedPathsForGate, gitDiffPathsForGate, gitSubmodulePaths, gitWorkspaceFiles, gitSnapshotTree, gitTreeDelta, canonicalPath, codexHomeDir } from "./lib/paths.mjs";
+import { resolveCompanion, runCompanion, shutdownBroker, acquireLease, releaseLease, otherLeasesActive, parseJsonLoose, tailLines } from "./lib/companion.mjs";
 import { readQuota, quotaMessage } from "./lib/quota.mjs";
 import { loadConfig, CONFIG_REL, LOCAL_CONFIG_REL, DEFAULTS } from "./lib/config.mjs";
 import { loadState, loadAllStates, addUnreviewed, clearUnreviewed, reserveRound, releaseRound, resetRounds, completeRound, getSnapshot, saveSnapshot, roundsUsed, purgeAllStates, stateFile, withLock, lockStillOwned } from "./lib/state.mjs";
@@ -318,13 +318,27 @@ async function runWithPolicy({ kind, cfg, root, build, interpret, retries, prech
 
   const maxAttempts = 1 + Math.max(0, retries);
   let last = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    result.attempts = attempt;
-    const args = build(attempt);
-    const r = runCompanion(args, { cwd: root, scriptPath: comp.scriptPath });
-    last = interpret(r, parseJsonLoose(r.stdout));
-    if (last.ok) break;
-    if (!last.retryable) break;
+  const lease = acquireLease(root);
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      result.attempts = attempt;
+      const args = build(attempt);
+      const r = runCompanion(args, { cwd: root, scriptPath: comp.scriptPath });
+      last = interpret(r, parseJsonLoose(r.stdout));
+      if (last.ok) break;
+      if (!last.retryable) break;
+    }
+  } finally {
+    // 對話所在目錄以外（worktree、子 repo）送審完，關掉官方替那個目錄開的常駐 broker；
+    // 對話所在目錄的那個留給官方在對話結束時關。同一個目錄還有別的 dispatch 在送審就不關。
+    try {
+      if (outsideSession(root) && !otherLeasesActive(root, lease)) {
+        const b = await shutdownBroker({ cwd: root, scriptPath: comp.scriptPath });
+        if (b.reason !== "no-broker" && b.reason !== "no-lifecycle-lib") result.broker = b;
+      }
+    } finally {
+      releaseLease(lease);
+    }
   }
   Object.assign(result, last);
   delete result.retryable;
@@ -339,6 +353,33 @@ async function runWithPolicy({ kind, cfg, root, build, interpret, retries, prech
     }
   }
   return result;
+}
+
+/**
+ * 這個審查根的 broker 會不會被官方 SessionEnd 關掉——不會（在對話所在目錄以外）才由我們關。
+ * 官方 SessionEnd 只關「對話 cwd 的 git 根」那一個，所以有 CLAUDE_PROJECT_DIR 時比兩邊的 git 根（不是 repo 就比目錄本身）。
+ * 沒有 CLAUDE_PROJECT_DIR 時退回判斷：linked worktree，或規則根底下另一個 repo。判斷失敗一律當成不是（不動 broker）。
+ */
+function outsideSession(root) {
+  const workspace = (dir) => canonicalPath(gitTopLevel(dir) || dir);
+  const session = process.env.CLAUDE_PROJECT_DIR;
+  if (session && fs.existsSync(session)) {
+    try {
+      return workspace(root) !== workspace(session);
+    } catch {
+      return false;
+    }
+  }
+  try {
+    if (canonicalPath(findConfigRoot(root)) !== canonicalPath(root)) return true;
+  } catch {
+    /* ignore */
+  }
+  const r = spawnSync("git", ["rev-parse", "--git-dir", "--git-common-dir"], { cwd: root, encoding: "utf8", windowsHide: true });
+  if (r.status !== 0) return false;
+  const [gitDir, commonDir] = String(r.stdout).trim().split(/\r?\n/);
+  if (!gitDir || !commonDir) return false;
+  return canonicalPath(path.resolve(root, gitDir)) !== canonicalPath(path.resolve(root, commonDir));
 }
 
 function interpretSpawn(r) {
