@@ -83,7 +83,9 @@ try {
   }
   const claudeOnly = cfg?.reviewer === "claude";
   const plannerOff = cfg?.planner === "off";
-  const planStep = plannerOff ? "先寫計畫" : "先 `plan-architect`（Antigravity CLI `agy` 唯讀出草案；未裝或失敗就自己寫）→ 審閱修訂";
+  const planStep = plannerOff
+    ? "先查既有知識（知識庫、舊計畫）→ 寫計畫"
+    : "先查既有知識（知識庫、舊計畫）→ `plan-architect`（Antigravity CLI `agy` 唯讀出草案；未裝或失敗就自己寫）→ 審閱修訂";
   const planReview = claudeOnly ? "自審計畫（Claude 唯讀 subagent）" : "送 Codex 審計畫";
 
   const lines = wired

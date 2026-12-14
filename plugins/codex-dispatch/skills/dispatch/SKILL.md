@@ -29,8 +29,9 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/dispatch.mjs" <子指令> --json ...
 
 ## 觸發規則
 1. **估計**改動 > `lineThreshold` 行或 > `fileThreshold` 個檔案，或使用者直接說「先寫計畫」：
+   0. **先查既有知識**：同一個問題以前可能試過、定過（試驗結論、放棄的路線、已知限制）。專案有知識庫就先用它的搜尋（同義詞一起丟、含決策紀錄）並讀命中的小節；也看 `<planDir>/` 裡有沒有同主題的舊計畫。結果先整理成一段「## 既有知識」文字：搜了什麼 → 命中哪頁哪節 → 對本計畫的影響（沿用／避開／無關）；沒命中也寫搜了什麼。**這一步不建計畫檔**（a 的 `plan-architect` 遇到已存在的輸出檔會拒絕）：這段文字附進 a 的需求裡，草案會照抄成第一段；自己寫計畫時就直接放在標題與來源說明之後。
    a. 先 `plan-architect "<需求：目標、限制、涉及範圍>" --json`（agy 唯讀讀工作區，草案寫到 `<planDir>/<slug>.md`；submodule 佈局加 `--cwd`；要指定檔名用 `--output`）。`planner=off`（回 `planner-off`）→ 略過 a，直接自己寫計畫。
-      - `ok=true` → 讀草案，**用我的判斷審閱修訂**：錯的檔案／API 引用改掉、缺的失敗情境補上、格式對齊「目標、涉及檔案、步驟、測試方式、不做什麼」；在計畫開頭保留「草案由 Antigravity 產出、Claude 修訂了什麼」一句。
+      - `ok=true` → 讀草案，**用我的判斷審閱修訂**：錯的檔案／API 引用改掉、缺的失敗情境補上、格式對齊「既有知識、目標、涉及檔案、步驟、測試方式、不做什麼、風險與未知」（草案沒有「既有知識」段或寫「請求未附」就照 0 補上）；在計畫開頭保留「草案由 Antigravity 產出、Claude 修訂了什麼」一句。
       - `ok=false` 且 `reason` 是 `agy-not-installed`／`agy-error`／`invalid-output` → 一句告知使用者，**自己寫計畫**到 `<planDir>/<slug>.md`，不重試、不中斷、不記未審清單（這不是 Codex 失敗）。
       - `reason=local-error`（機密檔、路徑、不是 git repo）→ 依訊息請使用者處理；這輪同樣自己寫計畫繼續，不自行加 `--allow-secrets`、不自行改 `plannerAllowSecrets`（那是使用者決定「機密內容可送 Google」的開關）。
    b. `plan-review <planDir>/<slug>.md --json`（`reviewer-claude` → 自審 B 變體）。採納合理意見修訂計畫（在計畫尾端記一行審查紀錄），再開始實作。

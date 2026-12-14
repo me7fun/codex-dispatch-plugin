@@ -44,6 +44,7 @@ Report:
 1. Factual errors (claims about APIs, tools, or existing code that are wrong — verify against the repo).
 2. Design flaws, missing failure modes, unsafe defaults, race conditions the plan does not address.
 3. Items that are unnecessary for the stated scope.
+4. Prior knowledge (implementation plans only; skip this item for review/verification/acceptance entry files): near the top (after the title and any provenance note) the plan should have a 「既有知識」 (prior knowledge) section listing what was searched in the project's knowledge base and older plans, and what was found. If the section is missing, report that as one finding. If it is present, check that the plan does not contradict or silently ignore what it lists (e.g. re-trying an approach recorded as failed without saying what is different this time).
 
 （接共用輸出格式。`file` 固定為計畫檔路徑，`line_start`/`line_end` 指計畫檔的行號。）
 
